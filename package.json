@@ -1,26 +1,44 @@
 {
   "name": "chor-police",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
+  "description": "চোর পুলিশ — Chor Police: a nostalgic 3D multiplayer web game",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20.9.0"
   },
-  "dependencies": {
-    "next": "16.4.6",
-    "react": "19.3.0",
-    "react-dom": "19.3.0"
+  "scripts": {
+    "dev": "npm run dev:server & npm run dev:web",
+    "dev:web": "npm run dev -w @chor-police/web",
+    "dev:server": "npm run dev -w @chor-police/realtime-server",
+    "build": "npm run db:generate && npm run build -w @chor-police/realtime-server && npm run build -w @chor-police/web",
+    "start:web": "npm run start -w @chor-police/web",
+    "start:server": "npm run start -w @chor-police/realtime-server",
+    "db:generate": "npm run generate -w @chor-police/database",
+    "db:migrate": "npm run migrate:deploy -w @chor-police/database",
+    "db:migrate:dev": "npm run migrate:dev -w @chor-police/database",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "brand:assets": "node scripts/brand-assets.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "NEXT_PUBLIC_REALTIME_URL=http://localhost:4100 npm run build -w @chor-police/web && playwright test",
+    "postinstall": "npm run db:generate"
+  },
+  "overrides": {
+    "effect": "3.22.5"
   },
   "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "eslint": "^9",
-    "eslint-config-next": "16.4.6",
-    "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "1.61.1",
+    "@types/node": "^22.19.0",
+    "prettier": "^3.10.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.1"
   }
 }

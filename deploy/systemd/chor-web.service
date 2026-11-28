@@ -1,0 +1,30 @@
+# /etc/systemd/system/chor-web.service  — template (not tested in the dev environment)
+[Unit]
+Description=Chor Police web app (Next.js)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=chor
+Group=chor
+WorkingDirectory=/opt/chor-police/apps/web
+# /etc/chor-police/web.env (0600):
+#   NODE_ENV=production
+#   PORT=3000
+#   HOSTNAME=127.0.0.1
+#   DATABASE_URL=postgresql://chor:<password>@127.0.0.1:5432/chor_police
+# NEXT_PUBLIC_REALTIME_URL is baked in at build time (npm run build), not read here.
+EnvironmentFile=/etc/chor-police/web.env
+ExecStart=/opt/chor-police/node_modules/.bin/next start -H 127.0.0.1 -p 3000
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/chor-police/apps/web/.next/cache
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

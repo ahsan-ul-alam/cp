@@ -1,0 +1,41 @@
+# /etc/systemd/system/chor-realtime.service  — template (not tested in the dev environment)
+# Assumes the repo is built at /opt/chor-police and runs as the unprivileged user "chor".
+[Unit]
+Description=Chor Police realtime server (Socket.IO)
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=chor
+Group=chor
+WorkingDirectory=/opt/chor-police/apps/realtime-server
+# Secrets live in a root-owned 0600 file, never in the repo:
+#   NODE_ENV=production
+#   PORT=4000  HOST=127.0.0.1
+#   CORS_ORIGINS=https://chorpolice.example.com
+#   TRUST_PROXY=1
+#   DATABASE_URL=postgresql://chor:<password>@127.0.0.1:5432/chor_police
+#   REDIS_URL=redis://127.0.0.1:6379
+#   INSTANCE_ID=realtime-1
+EnvironmentFile=/etc/chor-police/realtime.env
+ExecStart=/usr/bin/node dist/index.js
+# SIGTERM → graceful shutdown (rooms told they closed, matches marked ABANDONED, writes flushed).
+KillSignal=SIGTERM
+TimeoutStopSec=15
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,27 @@
+{
+  "name": "@chor-police/realtime-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
+    "build": "tsup",
+    "start": "node --env-file-if-exists=.env dist/index.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@chor-police/database": "*",
+    "@chor-police/game-engine": "*",
+    "@chor-police/shared": "*",
+    "@socket.io/redis-adapter": "^8.3.0",
+    "ioredis": "^5.8.2",
+    "socket.io": "^4.8.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4",
+    "tsup": "^8.5.1",
+    "tsx": "^4.23.15"
+  }
+}

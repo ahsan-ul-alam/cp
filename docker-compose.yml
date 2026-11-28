@@ -1,0 +1,87 @@
+# Full stack: Postgres, Redis, migrations, realtime server, web app.
+#
+#   cp .env.example .env        # then set POSTGRES_PASSWORD (URL-safe: openssl rand -hex 24)
+#   docker compose up --build -d
+#
+# Locally: web http://localhost:3000, realtime http://localhost:4000.
+# In production put nginx (deploy/nginx/chor-police.conf) in front; the app ports are bound to
+# 127.0.0.1 so only the proxy can reach them. Postgres and Redis are never published.
+#
+# NOTE: this file has not been run in the development environment (Docker unavailable there).
+name: chor-police
+
+x-db-url: &db-url postgresql://${POSTGRES_USER:-chor}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-chor_police}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-chor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-chor_police}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"] # registry data is ephemeral by design
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
+  migrate:
+    build: { context: ., dockerfile: apps/realtime-server/Dockerfile, target: build }
+    command: ["npm", "run", "db:migrate"]
+    environment:
+      DATABASE_URL: *db-url
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  realtime:
+    build: { context: ., dockerfile: apps/realtime-server/Dockerfile }
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      CORS_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost:3000}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      DATABASE_URL: *db-url
+      REDIS_URL: redis://redis:6379
+      INSTANCE_ID: ${INSTANCE_ID:-realtime-1}
+    ports: ["127.0.0.1:4000:4000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        # Inlined at build time: the URL browsers use to reach the realtime server.
+        NEXT_PUBLIC_REALTIME_URL: ${PUBLIC_REALTIME_URL:-http://localhost:4000}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *db-url
+    ports: ["127.0.0.1:3000:3000"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      retries: 5
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  pgdata:

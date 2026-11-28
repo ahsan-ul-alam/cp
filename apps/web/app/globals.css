@@ -1,0 +1,218 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens — warm classroom nostalgia.
+ * The game uses one deliberate, warm palette in both OS colour schemes (like a printed
+ * board game), so tokens are not swapped for dark mode; contrast is checked on both
+ * the cream paper surfaces and the walnut/ink stage.
+ */
+:root {
+  --cream: #f6efe0;
+  --paper: #fbf7ee;
+  --paper-shade: #efe5cf;
+  --ruled: #b9cde0;
+  --margin-red: #d98a7e;
+  --walnut: #6b4226;
+  --walnut-dark: #3a2414;
+  --walnut-deep: #24160c;
+  --ink: #1f1b16;
+  --ink-soft: #4a4238;
+  --emerald: #2f7d5b;
+  --emerald-dark: #225c43;
+  --gold: #e0a526;
+  --gold-soft: #f3d27a;
+  --danger: #b3412f;
+  --sky: #4f7fa8;
+
+  --background: var(--cream);
+  --foreground: var(--ink);
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-cream: var(--cream);
+  --color-paper: var(--paper);
+  --color-paper-shade: var(--paper-shade);
+  --color-ruled: var(--ruled);
+  --color-walnut: var(--walnut);
+  --color-walnut-dark: var(--walnut-dark);
+  --color-walnut-deep: var(--walnut-deep);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-emerald: var(--emerald);
+  --color-emerald-dark: var(--emerald-dark);
+  --color-gold: var(--gold);
+  --color-gold-soft: var(--gold-soft);
+  --color-danger: var(--danger);
+  --color-sky: var(--sky);
+  --font-sans: var(--font-bangla), var(--font-latin), system-ui, sans-serif, var(--font-emoji);
+  --font-display: var(--font-latin), var(--font-bangla), system-ui, sans-serif, var(--font-emoji);
+  --font-hand: var(--font-hand-bn), var(--font-hand-en), cursive;
+  --shadow-paper: 0 1px 0 rgb(255 255 255 / 0.6) inset, 0 10px 30px -12px rgb(58 36 20 / 0.45);
+  --shadow-lift: 0 18px 40px -16px rgb(36 22 12 / 0.55);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Exercise-book paper: ruled lines + red margin. */
+.bg-notebook {
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(
+      90deg,
+      transparent 2.6rem,
+      var(--margin-red) 2.6rem,
+      var(--margin-red) calc(2.6rem + 1px),
+      transparent calc(2.6rem + 1px)
+    ),
+    repeating-linear-gradient(
+      180deg,
+      transparent 0,
+      transparent 1.95rem,
+      var(--ruled) 1.95rem,
+      var(--ruled) 2rem
+    );
+}
+
+/* Warm desk-lamp room behind menus. */
+.bg-classroom {
+  background:
+    radial-gradient(120% 80% at 50% -10%, rgb(255 226 160 / 0.55), transparent 60%),
+    radial-gradient(90% 70% at 100% 100%, rgb(107 66 38 / 0.35), transparent 70%),
+    linear-gradient(180deg, #f3e6cb 0%, #ead7b2 55%, #d9bf92 100%);
+}
+
+.bg-stage {
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgb(255 214 140 / 0.25), transparent 60%),
+    linear-gradient(180deg, #3a2414 0%, #2a1a0e 100%);
+}
+
+.paper-card {
+  background-color: var(--paper);
+  background-image:
+    radial-gradient(circle at 20% 15%, rgb(255 255 255 / 0.7), transparent 40%),
+    radial-gradient(circle at 85% 90%, rgb(220 200 160 / 0.25), transparent 45%);
+  box-shadow: var(--shadow-paper);
+}
+
+.text-shadow-soft {
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.6);
+}
+
+.safe-px {
+  padding-left: max(1rem, var(--safe-left));
+  padding-right: max(1rem, var(--safe-right));
+}
+.safe-pt {
+  padding-top: max(0.75rem, var(--safe-top));
+}
+.safe-pb {
+  padding-bottom: max(0.75rem, var(--safe-bottom));
+}
+
+/* 2D fallback paper flip */
+.flip-3d {
+  perspective: 900px;
+}
+.flip-inner {
+  transform-style: preserve-3d;
+  transition: transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.flip-inner[data-open="true"] {
+  transform: rotateY(180deg);
+}
+.flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.flip-back {
+  transform: rotateY(180deg);
+}
+
+@keyframes shuffle-a {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(-6deg);
+  }
+  25% {
+    transform: translate(60%, -30%) rotate(10deg);
+  }
+  50% {
+    transform: translate(0, -55%) rotate(-12deg);
+  }
+  75% {
+    transform: translate(-60%, -20%) rotate(8deg);
+  }
+}
+@keyframes shuffle-b {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(8deg);
+  }
+  25% {
+    transform: translate(-55%, 25%) rotate(-10deg);
+  }
+  50% {
+    transform: translate(10%, 50%) rotate(14deg);
+  }
+  75% {
+    transform: translate(55%, 20%) rotate(-6deg);
+  }
+}
+.animate-shuffle-a {
+  animation: shuffle-a 0.9s ease-in-out infinite;
+}
+.animate-shuffle-b {
+  animation: shuffle-b 0.9s ease-in-out infinite;
+}
+
+@keyframes wiggle {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-4deg);
+  }
+  75% {
+    transform: rotate(4deg);
+  }
+}
+.animate-wiggle {
+  animation: wiggle 0.5s ease-in-out 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}

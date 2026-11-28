@@ -1,0 +1,436 @@
+// Chor Police — relational schema.
+//
+// Privacy notes:
+//  * Rounds (and their role assignments) are written ONLY after the round has been resolved
+//    and the roles publicly revealed, so the database never holds a secret that a live
+//    player could still exploit.
+//  * Guests are identified by an opaque random id; only a SHA-256 hash of their reconnect
+//    token is stored. No e-mail, IP address or real name is collected.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../generated/prisma"
+  moduleFormat = "esm"
+  runtime      = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  BABU
+  POLICE
+  DAKAT
+  CHOR
+}
+
+enum GuessOutcome {
+  CORRECT
+  INCORRECT
+}
+
+enum MatchStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+}
+
+/// Moderation state of a pseudonymous guest identity.
+enum GuestStatus {
+  ACTIVE
+  SUSPENDED
+  DISABLED
+}
+
+model GuestIdentity {
+  id                String             @id @db.VarChar(64)
+  tokenHash         String             @db.Char(64)
+  createdAt         DateTime           @default(now())
+  /// Updated when a live session starts or ends (see PlayerSession).
+  lastSeenAt        DateTime           @default(now())
+  status            GuestStatus        @default(ACTIVE)
+  statusReason      String?            @db.VarChar(500)
+  statusChangedAt   DateTime?
+  /// SUSPENDED identities are allowed back automatically after this instant (null = until restored).
+  suspendedUntil    DateTime?
+  profile           PlayerProfile?
+  sessions          PlayerSession[]
+  moderationActions ModerationAction[]
+
+  @@index([lastSeenAt])
+  @@index([createdAt])
+  @@index([status])
+}
+
+model PlayerProfile {
+  id                String             @id @default(cuid())
+  guestId           String             @unique @db.VarChar(64)
+  guest             GuestIdentity      @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  nickname          String             @db.VarChar(40)
+  avatar            String             @db.VarChar(24)
+  showOnLeaderboard Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  statistics        PlayerStatistics?
+  participations    MatchParticipant[]
+}
+
+model PlayerStatistics {
+  profileId         String        @id
+  profile           PlayerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  gamesPlayed       Int           @default(0)
+  gamesWon          Int           @default(0)
+  roundsPlayed      Int           @default(0)
+  correctGuesses    Int           @default(0)
+  incorrectGuesses  Int           @default(0)
+  timesBabu         Int           @default(0)
+  timesPolice       Int           @default(0)
+  timesDakat        Int           @default(0)
+  timesChor         Int           @default(0)
+  highestMatchScore Int           @default(0)
+  totalPoints       BigInt        @default(0)
+  updatedAt         DateTime      @updatedAt
+
+  @@index([totalPoints(sort: Desc)])
+  @@index([gamesWon(sort: Desc)])
+}
+
+/// An online room. Since the admin release the realtime server records a room when it is
+/// created (id = live room id) and closes it with a reason; older rows were written per match.
+model GameRoom {
+  id          String      @id @default(cuid())
+  code        String      @db.Char(6)
+  isPublic    Boolean     @default(false)
+  createdAt   DateTime    @default(now())
+  closedAt    DateTime?
+  /// empty | abandoned | admin | shutdown | ...
+  closeReason String?     @db.VarChar(32)
+  matches     GameMatch[]
+
+  @@index([code])
+  @@index([createdAt])
+}
+
+model GameMatch {
+  id           String             @id @db.VarChar(64)
+  roomId       String
+  room         GameRoom           @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  status       MatchStatus        @default(IN_PROGRESS)
+  totalRounds  Int
+  startedAt    DateTime
+  /// Completion time, or the time the match was abandoned.
+  completedAt  DateTime?
+  /// Why an ABANDONED match ended (abandoned | admin | shutdown | stale).
+  endReason    String?            @db.VarChar(32)
+  settings     GameSettings?
+  participants MatchParticipant[]
+  rounds       GameRound[]
+
+  @@index([status, completedAt])
+  @@index([roomId])
+  @@index([startedAt])
+}
+
+/// Snapshot of the (locked) room settings a match was played with.
+model GameSettings {
+  id             String    @id @default(cuid())
+  matchId        String    @unique @db.VarChar(64)
+  match          GameMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  totalRounds    Int
+  guessTimerSec  Int
+  animationSpeed String    @db.VarChar(12)
+  skipCinematics Boolean
+  roleLanguage   String    @db.VarChar(8)
+  isPublic       Boolean
+  /// ScoringRules JSON (validated by @chor-police/shared before it ever reaches the DB).
+  rules          Json
+}
+
+model MatchParticipant {
+  id          String                @id @default(cuid())
+  matchId     String                @db.VarChar(64)
+  match       GameMatch             @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  seat        Int
+  /// The in-match player id (guest id or bot id).
+  playerKey   String                @db.VarChar(64)
+  profileId   String?
+  profile     PlayerProfile?        @relation(fields: [profileId], references: [id], onDelete: SetNull)
+  displayName String                @db.VarChar(40)
+  avatar      String                @db.VarChar(24)
+  isBot       Boolean               @default(false)
+  finalScore  Int                   @default(0)
+  finalRank   Int?
+  isWinner    Boolean               @default(false)
+  assignments RoundRoleAssignment[]
+  scores      RoundScore[]
+  guessesMade RoundGuess[]          @relation("GuessPolice")
+  guessedAt   RoundGuess[]          @relation("GuessTarget")
+
+  @@unique([matchId, seat])
+  @@unique([matchId, playerKey])
+  @@index([profileId])
+}
+
+model GameRound {
+  id          String                @id @default(cuid())
+  matchId     String                @db.VarChar(64)
+  match       GameMatch             @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  number      Int
+  outcome     GuessOutcome
+  startedAt   DateTime
+  endedAt     DateTime
+  assignments RoundRoleAssignment[]
+  guess       RoundGuess?
+  scores      RoundScore[]
+
+  @@unique([matchId, number])
+}
+
+model RoundRoleAssignment {
+  id            String           @id @default(cuid())
+  roundId       String
+  round         GameRound        @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  participantId String
+  participant   MatchParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  role          Role
+
+  @@unique([roundId, participantId])
+  @@unique([roundId, role])
+}
+
+model RoundGuess {
+  id                  String            @id @default(cuid())
+  roundId             String            @unique
+  round               GameRound         @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  policeParticipantId String
+  police              MatchParticipant  @relation("GuessPolice", fields: [policeParticipantId], references: [id], onDelete: Cascade)
+  targetParticipantId String?
+  target              MatchParticipant? @relation("GuessTarget", fields: [targetParticipantId], references: [id], onDelete: Cascade)
+  correct             Boolean
+  timedOut            Boolean
+  submittedAt         DateTime
+}
+
+model RoundScore {
+  id            String           @id @default(cuid())
+  roundId       String
+  round         GameRound        @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  participantId String
+  participant   MatchParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  points        Int
+  totalAfter    Int
+
+  @@unique([roundId, participantId])
+}
+
+// ---- Activity & analytics ---------------------------------------------------------------------
+
+/// A continuous period in which a guest identity had at least one live game socket on one
+/// realtime instance. Several tabs share one session; a reconnect within the grace window
+/// continues it. Basis for active-player, returning-player and session-duration metrics.
+/// Retention: PLAYER_SESSION_RETENTION_DAYS.
+model PlayerSession {
+  id          String        @id @db.VarChar(64)
+  guestId     String        @db.VarChar(64)
+  guest       GuestIdentity @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  instanceId  String        @db.VarChar(64)
+  startedAt   DateTime
+  lastSeenAt  DateTime
+  endedAt     DateTime?
+  /// Socket connections opened during the session (tabs + reconnects).
+  connections Int           @default(1)
+  /// Connections that resumed the session after a drop (within the grace window).
+  reconnects  Int           @default(0)
+
+  @@index([startedAt])
+  @@index([guestId, startedAt])
+  @@index([endedAt, lastSeenAt])
+}
+
+/// Per-minute concurrency sample from each realtime instance.
+/// Retention: PRESENCE_SAMPLE_RETENTION_DAYS.
+model PresenceSample {
+  id               BigInt   @id @default(autoincrement())
+  instanceId       String   @db.VarChar(64)
+  at               DateTime
+  onlinePlayers    Int
+  sockets          Int
+  activeRooms      Int
+  playersInMatches Int
+
+  @@unique([instanceId, at])
+  @@index([at])
+}
+
+/// Game modes that run entirely in the browser and are only known through telemetry.
+enum OfflineMode {
+  BOTS
+  LOCAL
+}
+
+/// Raw telemetry events for browser-only modes. The primary key is the client-generated event
+/// id, which makes ingestion idempotent (offline buffers may resend). Contains no names, roles
+/// or guesses. Retention: ANALYTICS_EVENT_RETENTION_DAYS.
+model AnalyticsEvent {
+  id         String      @id @db.VarChar(64)
+  type       String      @db.VarChar(32)
+  mode       OfflineMode
+  matchKey   String      @db.VarChar(64)
+  /// Random per-browser analytics id (not the guest identity, not linked to it).
+  browserId  String      @db.VarChar(64)
+  occurredAt DateTime
+  receivedAt DateTime    @default(now())
+  payload    Json
+
+  @@index([occurredAt])
+  @@index([receivedAt])
+  @@index([matchKey])
+}
+
+/// One row per browser-only match, folded from AnalyticsEvents. Kept long-term (no personal data).
+model OfflineMatch {
+  id            String      @id @db.VarChar(64)
+  mode          OfflineMode
+  browserId     String      @db.VarChar(64)
+  status        MatchStatus @default(IN_PROGRESS)
+  startedAt     DateTime
+  endedAt       DateTime?
+  totalRounds   Int
+  roundsPlayed  Int         @default(0)
+  durationMs    Int?
+  /// BOTS: 1 (the person at the browser). LOCAL: unidentified pass-and-play participants.
+  humanPlayers  Int
+  botPlayers    Int
+  botDifficulty String?     @db.VarChar(12)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([startedAt])
+  @@index([mode, startedAt])
+  @@index([browserId])
+}
+
+/// Deduplicated operational errors (realtime handlers, persistence, web APIs).
+/// Retention: SYSTEM_ERROR_RETENTION_DAYS.
+model SystemErrorLog {
+  id          String   @id @default(cuid())
+  source      String   @db.VarChar(32)
+  instanceId  String?  @db.VarChar(64)
+  code        String   @db.VarChar(64)
+  message     String   @db.VarChar(1000)
+  context     Json?
+  count       Int      @default(1)
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  @@index([lastSeenAt])
+  @@index([source, code, lastSeenAt])
+}
+
+// ---- Administration ---------------------------------------------------------------------------
+
+enum AdminRole {
+  SUPER_ADMIN
+  ADMIN
+  MODERATOR
+  ANALYST
+}
+
+enum AdminStatus {
+  ACTIVE
+  DISABLED
+}
+
+/// Staff accounts. Never self-registered: created by the provisioning CLI or a Super Admin.
+model AdminAccount {
+  id                String             @id @default(cuid())
+  /// Stored lower-case.
+  email             String             @unique @db.VarChar(254)
+  displayName       String             @db.VarChar(80)
+  /// scrypt$N$r$p$salt$hash
+  passwordHash      String             @db.VarChar(255)
+  role              AdminRole
+  status            AdminStatus        @default(ACTIVE)
+  /// TOTP secret, AES-256-GCM encrypted with ADMIN_ENCRYPTION_KEY.
+  mfaSecret         String?            @db.VarChar(255)
+  mfaEnabled        Boolean            @default(false)
+  /// Last accepted TOTP time step (blocks code replay).
+  mfaLastStep       Int?
+  failedLoginCount  Int                @default(0)
+  lockedUntil       DateTime?
+  lastLoginAt       DateTime?
+  passwordChangedAt DateTime           @default(now())
+  createdById       String?            @db.VarChar(32)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  sessions          AdminSession[]
+  auditLogs         AdminAuditLog[]
+  moderationActions ModerationAction[]
+}
+
+/// Server-side admin session. The cookie holds a random token; only its SHA-256 is stored.
+model AdminSession {
+  id          String       @id @default(cuid())
+  tokenHash   String       @unique @db.Char(64)
+  adminId     String
+  admin       AdminAccount @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  /// False until the TOTP step is passed (accounts with MFA enabled).
+  mfaVerified Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  lastSeenAt  DateTime     @default(now())
+  /// Absolute expiry. Idle expiry is enforced from lastSeenAt.
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  userAgent   String?      @db.VarChar(200)
+  /// Masked client address (IPv4 /24, IPv6 /48).
+  ip          String?      @db.VarChar(64)
+
+  @@index([adminId])
+  @@index([expiresAt])
+}
+
+/// Append-only record of security-relevant admin activity.
+model AdminAuditLog {
+  id         String        @id @default(cuid())
+  at         DateTime      @default(now())
+  adminId    String?
+  admin      AdminAccount? @relation(fields: [adminId], references: [id], onDelete: SetNull)
+  /// Snapshot so the entry stays readable if the account changes.
+  actorEmail String        @db.VarChar(254)
+  action     String        @db.VarChar(64)
+  targetType String?       @db.VarChar(32)
+  targetId   String?       @db.VarChar(128)
+  /// success | denied | failure
+  outcome    String        @db.VarChar(16)
+  ip         String?       @db.VarChar(64)
+  details    Json?
+
+  @@index([at])
+  @@index([adminId, at])
+  @@index([action, at])
+  @@index([targetType, targetId])
+}
+
+enum ModerationActionType {
+  SUSPEND
+  RESTORE
+  DISABLE
+  REVOKE_SESSIONS
+}
+
+/// History of moderation decisions about a guest identity.
+model ModerationAction {
+  id        String               @id @default(cuid())
+  guestId   String               @db.VarChar(64)
+  guest     GuestIdentity        @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  action    ModerationActionType
+  reason    String               @db.VarChar(500)
+  adminId   String?
+  admin     AdminAccount?        @relation(fields: [adminId], references: [id], onDelete: SetNull)
+  expiresAt DateTime?
+  createdAt DateTime             @default(now())
+
+  @@index([guestId, createdAt])
+  @@index([createdAt])
+}

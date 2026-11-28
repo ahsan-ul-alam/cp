@@ -225,3 +225,4 @@ Each instance needs a unique `INSTANCE_ID`. Your load balancer must route a room
 - **Horizontal scaling** needs room-affinity routing at the load balancer (see above). Rooms are not migrated between instances, and a crashed instance loses its live rooms.
 - **Untested here:** Docker isn't available in this environment, so the Dockerfiles and `docker-compose.yml` haven't been built or run. What was verified: the realtime image's runtime layout and production start, plus static checks of the compose file. WebKit/Safari and real phones haven't been tested either. E2E runs on Chromium (mobile profile) and Firefox. See [docs/OPERATIONS.md](docs/OPERATIONS.md).
 - **Live rooms don't survive a realtime-server restart.** Players are told the room closed, and unfinished matches are marked `ABANDONED`.
+# cp
